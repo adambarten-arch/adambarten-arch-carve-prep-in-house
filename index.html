@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Carve Prep: In House</title>
+<meta name="claude:search" content="A small tool that reads a DBX account export in the browser, picks one carve segment, marks the hard-locked accounts and exports a CSV for the in-house book optimization tool. Account names and a few other fields are looked up from the DBX account table when you build. Plain form with a preview table and download button.">
+<style>
+:root{--bg:#fff;--fg:#1c2330;--mut:#5d6778;--line:#d9dee7;--card:#f6f8fb;--acc:#0b5fd3;--accfg:#fff;--ok:#16794a;--warn:#a45a00;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#12161d;--fg:#e8ecf3;--mut:#9aa5b8;--line:#2a3140;--card:#1a202b;--acc:#5b9bff;--accfg:#0b1220;--ok:#5fd39b;--warn:#f0b35c;--bad:#ff8f88}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:980px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:22px;margin:0 0 4px}.sub{color:var(--mut);margin:0 0 22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 4px}.hint{color:var(--mut);font-size:13px;margin:0 0 10px}
+label.f{display:block;font-weight:600;font-size:13px;margin:0 0 4px}
+select,input[type=file]{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
+button{font:inherit;padding:9px 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
+button.p{background:var(--acc);color:var(--accfg);border-color:var(--acc);font-weight:600}button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.tag{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:999px;padding:1px 9px;color:var(--mut);margin-right:6px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0 4px}
+.kpi{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px}.kpi b{display:block;font-size:20px}.kpi span{color:var(--mut);font-size:12px}
+ul.chk{list-style:none;padding:0;margin:8px 0 0}ul.chk li{padding:3px 0;font-size:14px}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.tw{overflow:auto;max-height:420px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+table{border-collapse:collapse;font-size:12px;width:max-content;min-width:100%}th,td{border-bottom:1px solid var(--line);padding:4px 8px;text-align:left;white-space:nowrap}
+th{position:sticky;top:0;background:var(--card)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:0 0 18px}.tabs button{border:none;border-bottom:3px solid transparent;border-radius:0;background:none;padding:9px 14px;color:var(--mut)}.tabs button[aria-selected=true]{color:var(--fg);border-bottom-color:var(--acc);font-weight:600}
+.pane{display:none}.pane.on{display:block}
+.kv{width:100%;border-collapse:collapse;font-size:14px}.kv td{border-bottom:1px solid var(--line);padding:10px 12px;vertical-align:top;white-space:normal}.kv td:first-child{font-weight:700;width:22%}.kv td:nth-child(2){width:30%}.kv td:last-child{color:var(--mut)}
+.mp{width:100%;font-size:13px}.mp td,.mp th{white-space:normal;vertical-align:top;padding:7px 10px}.mp th{position:static}
+.b{display:inline-block;font-size:11px;font-weight:600;border-radius:999px;padding:1px 8px;border:1px solid var(--line)}.b.ns{color:var(--bad);border-color:var(--bad)}.b.ad{color:var(--warn);border-color:var(--warn)}.b.ok{color:var(--ok);border-color:var(--ok)}
+tr.nosrc td{background:rgba(179,38,30,.08)}
+#err{display:none;border:1px solid var(--bad);color:var(--bad);border-radius:8px;padding:10px 12px;margin-bottom:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>Carve Prep: In House</h1>
+<p class="sub">Reads the DBX export, keeps only the accounts for one segment, marks hard locks, and exports a CSV for the in-house book optimization tool. No soft-lock logic and no book placement. Files stay in your browser.</p>
+<div class="tabs" role="tablist"><button role="tab" data-t="intake" aria-selected="true">Intake</button><button role="tab" data-t="results" aria-selected="false">Results</button><button role="tab" data-t="map" aria-selected="false">Field mapping</button><button role="tab" data-t="sot" aria-selected="false">SOT</button></div>
+<div id="err" role="alert"></div>
+<div class="pane on" id="p-intake">
+
+<div class="card">
+  <h2>1. Segment</h2>
+  <label class="f" for="seg">Segment</label>
+  <select id="seg"></select>
+  <table class="kv" id="segInfo" style="margin-top:10px"></table>
+</div>
+
+<div class="card">
+  <h2>2. DBX export (required)</h2>
+  <p class="hint">The same DBX CSV used for the carve (header on the second row). Large files are read in pieces.</p>
+  <input type="file" id="dbx" accept=".csv,text/csv">
+  <p class="hint" id="dbxInfo" style="margin-top:8px"></p>
+</div>
+
+<div class="card">
+  <h2>3. Account details from DBX</h2>
+  <p class="hint">When you select Build export, the page looks up Account Name, Ultimate Parent Name, first-purchase opportunity owner, AI Model Primary Industry and the vehicle counts (account and family total) for the exported accounts from <code>rpt_sfdc_account</code> (joined to <code>edw.salesforce_sterling.account</code> for the owner and to the account extension view for vehicles), using your DBX Data Explorer connector. Accounts are sent in batches of 2,000 Account IDs.</p>
+  <label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="useQ" checked> Look up account details when building</label>
+  <p class="hint" id="qInfo" style="margin-top:8px"></p>
+</div>
+
+<div class="row" style="margin-bottom:14px"><button class="p" id="go" disabled>Build export</button><span class="hint" id="prog" style="margin:0"></span></div>
+
+</div>
+<div class="pane" id="p-results">
+<div class="card" id="pastCard">
+  <h2>Saved runs</h2>
+  <p class="hint" id="pastHint">Every build is saved under the segment's next run number. Pick an earlier run to review or download it.</p>
+  <div class="row"><select id="pastSel" style="flex:1;min-width:260px;width:auto" aria-label="Saved runs"></select><button id="pastOpen" disabled>Open run</button><button id="pastDel" style="display:none" disabled>Delete run</button></div>
+  <p class="hint" id="pastMsg" style="margin:8px 0 0"></p>
+</div>
+<div id="noRes" class="card"><p class="hint" style="margin:0">No export yet. Choose a segment and the DBX file on the Intake tab, then select Build export.</p></div>
+<div id="res" style="display:none">
+  <div class="card">
+    <h2 id="resTitle">Results</h2>
+    <div class="kpis" id="kpis"></div>
+    <ul class="chk" id="chk"></ul>
+    <div class="row" style="margin-top:12px"><button class="p" id="dl">Download CSV</button><button id="cp">Copy CSV</button><span class="hint" id="dlmsg" style="margin:0"></span></div>
+  </div>
+  <div class="card">
+    <h2>Preview</h2><p class="hint" id="pvHint"></p>
+    <div class="tw"><table id="pv"></table></div>
+  </div>
+</div>
+</div>
+<div class="pane" id="p-map">
+  <div class="card"><h2>Field mapping</h2><p class="hint">Every output column and where its data comes from. Red rows have no data source in the DBX export.</p><div id="mapSum"></div></div>
+  <div class="tw" style="max-height:none"><table class="mp" id="mapTbl"></table></div>
+</div>
+<div class="pane" id="p-sot">
+  <div class="card"><h2>Segment rules</h2><p class="hint">Which accounts belong to each segment. The hard-lock rule is the same for all of them (see Rules).</p><div class="tw" style="max-height:none"><table class="mp" id="sotSeg"></table></div></div>
+  <div class="card"><h2>DBX columns used</h2><p class="hint">Header on the second row of the DBX file. Line breaks inside a header are read as spaces.</p><div class="tw" style="max-height:none"><table class="mp" id="sotCols"></table></div></div>
+  <div class="card"><h2>Rules</h2><ul class="chk" id="sotRules"></ul></div>
+</div>
+</main>
+<script>
+/* Fullcast Lock Export: core logic (no DOM). Shared by the page and the node test. */
+const SEGMENTS = {
+  cor_us: { label: 'COR US', seg: ['Core'],                          country: 'United States' },
+  ent_ca: { label: 'ENT CA', seg: ['Enterprise 1', 'Enterprise 2'],  country: 'Canada' },
+  ent_mx: { label: 'ENT MX', seg: ['Enterprise 1', 'Enterprise 2'],  country: 'Mexico' },
+  mm_ca:  { label: 'MM CA',  seg: ['Mid-Market'],                    country: 'Canada' },
+  mm_mx:  { label: 'MM MX',  seg: ['Mid-Market'],                    country: 'Mexico' },
+  mm_us:  { label: 'MM US',  seg: ['Mid-Market'],                    country: 'United States' },
+  sel_us: { label: 'SEL US', seg: ['Select'],                        country: 'United States' },
+};
+
+const OUT_HEADERS = ['Identification Number', 'Account Name', 'ASA_Customer_Status', 'Book_Soft_Lock', 'Carving_Account_Book_Segment', 'currentNode',
+  'Account_Owner_First_Purchase_Owner', 'Books_Name', 'ASA_BEAR', 'Billing State', 'FY28 Bear Hierarchy Agg', 'ASA_Customer_Status_Hierarchy',
+  'ASA_Vert_Geo_Book', 'ASA_Vert_Geo_Account\n', 'AI_Model_Industry_Archetype\n', 'AI_Model Primary Industry',
+  'FY27_Global_Geography_Segment\n(Replace with FY28 Geo)', 'proposedChange', 'proposed_add', 'proposed_delete', 'modified', 'namedType',
+  'Fullcast Ultimate Parent Id', 'Parent Id', 'Derived Metrics >>>', 'Ultimate Parent Name', 'Disruption?',
+  '# of Vehicles (Source of Truth)', '# of Vehicles (Source of Truth) (Family Aggregate)'];
+const DETAIL_COLS = [['account_name', 'Account Name'], ['account_ultimate_parent_name', 'Ultimate Parent Name'], ['first_purchase_opportunity_owner', 'Account_Owner_First_Purchase_Owner'], ['ai_model_primary_industry', 'AI_Model Primary Industry'], ['of_vehicles_source_of_truth_c', '# of Vehicles (Source of Truth)'], ['family_aggregate', '# of Vehicles (Source of Truth) (Family Aggregate)']];
+
+// Field mapping: one entry per output column. kind: DBX, Derived, Supplement, Constant, Added. nosrc = no DBX source.
+const FIELD_MAP = [
+  ['Identification Number', 'DBX', 'Account: ID', 'Copied as is.'],
+  ['Account Name', 'Query', 'rpt_sfdc_account.account_name', 'Looked up by Account ID in the account table when Build export is pressed.'],
+  ['ASA_Customer_Status', 'Derived', 'active_acv_usd', '1 when active_acv_usd is above 0, otherwise 0.'],
+  ['Book_Soft_Lock', 'DBX', 'Account Book: Soft Lock (Account Ext)', 'Copied as is, no exceptions. null becomes blank. Any non-blank value here is a hard lock.'],
+  ['Carving_Account_Book_Segment', 'DBX', 'Carving Account Book Segment (Account Id)', 'Copied as is.'],
+  ['currentNode', 'Constant', 'none', 'Always blank, for every account (rule).'],
+  ['Account_Owner_First_Purchase_Owner', 'Query', 'edw.salesforce_sterling.account.first_purchase_opportunity_owner', 'Looked up by Account ID (joined to the account table). Blank when the account has no first-purchase owner.'],
+  ['Books_Name', 'DBX', 'Book: Name', 'Current book. null becomes blank.'],
+  ['ASA_BEAR', 'DBX', 'ASA New BEAR (Account Ext)', 'Rounded to 2 decimals.'],
+  ['Billing State', 'DBX', 'billing_state', 'Copied as is.'],
+  ['FY28 Bear Hierarchy Agg', 'DBX', 'ASA New BEAR: Hierarchy AGG (Account Ext)', 'Rounded to 2 decimals.'],
+  ['ASA_Customer_Status_Hierarchy', 'Derived', 'child/parent, active_acv_usd', '"Ultimate Parent" when child/parent is Parent, otherwise "Child"; then "Customer" when ACV is above 0, otherwise "Prospect".'],
+  ['ASA_Vert_Geo_Book', 'DBX', 'Book: Vert&Geo', 'Copied as is.'],
+  ['ASA_Vert_Geo_Account', 'DBX', 'Account: Vert&Geo', 'Copied as is.'],
+  ['AI_Model_Industry_Archetype', 'DBX', 'AI Model Industry Archetype', 'Copied as is.'],
+  ['AI_Model Primary Industry', 'Query', 'rpt_sfdc_account.ai_model_primary_industry', 'Looked up by Account ID.'],
+  ['FY27_Global_Geography_Segment', 'DBX', 'FY27 Global Geography Segment', 'Copied as is.'],
+  ['proposedChange', 'Constant', 'none', 'Always "added".'],
+  ['proposed_add', 'Constant', 'none', 'Always 1.'],
+  ['proposed_delete', 'Constant', 'none', 'Always 0.'],
+  ['modified', 'Constant', 'none', 'Time the export was built (UTC, ISO format).'],
+  ['namedType', 'Derived', 'Account Book: Soft Lock (Account Ext)', '"Named Account" when Book_Soft_Lock is not blank (every hard lock). Otherwise blank.'],
+  ['Fullcast Ultimate Parent Id', 'DBX', 'Account: Ult Parent ID', 'Copied as is.'],
+  ['Parent Id', 'Blank', 'none', 'No source. Always blank.'],
+  ['Derived Metrics >>>', 'Constant', 'none', 'Always "-".'],
+  ['Ultimate Parent Name', 'Query', 'rpt_sfdc_account.account_ultimate_parent_name', 'Looked up by Account ID.'],
+  ['Disruption?', 'Constant', 'none', 'Always 0 (fixed value).'],
+  ['# of Vehicles (Source of Truth)', 'Query', 'sfdc_account_extension_vw.of_vehicles_source_of_truth_c', 'Looked up by Account ID (extension view, deleted rows excluded). Whole numbers.'],
+  ['# of Vehicles (Source of Truth) (Family Aggregate)', 'Query', 'sfdc_account_extension_vw.of_vehicles_source_of_truth_c', 'Sum of the vehicles value across the whole account family (everyone with the same ultimate parent), shown on the ultimate parent account. Child accounts show 0.'],
+];
+const SOFT_LOCK_COL = 'Account Book: Soft Lock (Account Ext)';
+const DBX_NEEDED = ['Account: ID', 'Account: Ult Parent ID', 'Book: Name', 'billing_state', 'billing_country', 'FY27 Global Geography Segment', 'active_acv_usd',
+  'ASA New BEAR (Account Ext)', 'ASA New BEAR: Hierarchy AGG (Account Ext)', 'Carving Account Book Segment (Account Id)', 'child/parent', SOFT_LOCK_COL,
+  'Book: Vert&Geo', 'Account: Vert&Geo', 'AI Model Industry Archetype'];
+
+// Data Supplement: header aliases (compared lower-case, letters and digits only) -> output column
+const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+const SUPP_ID_ALIASES = ['accountid', 'account:id', 'identificationnumber', 'id', 'accountid18'].map(norm);
+const SUPP_FIELDS = {
+  'Account Name': ['accountname', 'name'],
+  'AI_Model Primary Industry': ['aimodelprimaryindustry', 'primaryindustry', 'aimodelprimaryindustry'],
+  'Account_Owner_First_Purchase_Owner': ['accountownerfirstpurchaseowner', 'firstpurchaseowner', 'fpownername', 'fpowner'],
+  'namedType': ['namedtype', 'namedaccounttype'],
+  'Parent Id': ['parentid', 'parentaccountid'],
+  'Ultimate Parent Name': ['ultimateparentname', 'ultparentname', 'ultimateparentaccountname'],
+};
+
+const clean = (v) => { if (v === undefined || v === null) return ''; const t = String(v).trim(); return (t === 'null' || t === 'NULL') ? '' : t; };
+const r2 = (v) => { const t = clean(v); if (t === '') return ''; const x = parseFloat(t); return Number.isFinite(x) ? String(Math.round(x * 100) / 100) : t; };
+const isLock = (v) => clean(v) !== '';
+
+// Streaming CSV parser (RFC 4180 quotes, embedded newlines, CRLF, blank lines skipped). Keep flags skip unwanted columns.
+class CsvStream {
+  constructor(onRow) { this.onRow = onRow; this.row = []; this.field = ''; this.flen = 0; this.fi = 0; this.inQ = false; this.started = false; this.pendQ = false; this.pendCR = false; this.keep = null; this.skip = false; }
+  setKeep(flags) { this.keep = flags; this.skip = this.keep !== null && !this.keep[this.fi]; }
+  _endField() { this.row.push(this.skip ? '' : this.field); this.field = ''; this.flen = 0; this.fi++; this.skip = this.keep !== null && !this.keep[this.fi]; }
+  _endRow() {
+    if (this.started || this.flen > 0 || this.row.length) { this.row.push(this.skip ? '' : this.field); const r = this.row; this.row = []; this.field = ''; this.flen = 0; this.fi = 0; this.started = false; this.skip = this.keep !== null && !this.keep[0]; this.onRow(r); }
+    else { this.row = []; this.field = ''; this.flen = 0; this.fi = 0; this.started = false; }
+  }
+  push(text) {
+    const n = text.length; let i = 0;
+    while (i < n) {
+      if (this.pendCR) { this.pendCR = false; if (text.charCodeAt(i) === 10) { i++; continue; } }
+      if (this.pendQ) { this.pendQ = false; if (text.charCodeAt(i) === 34) { if (!this.skip) this.field += '"'; this.flen++; i++; continue; } this.inQ = false; }
+      if (this.inQ) {
+        const j = text.indexOf('"', i);
+        if (j < 0) { if (!this.skip) this.field += text.slice(i); this.flen += n - i; i = n; break; }
+        if (j > i) { if (!this.skip) this.field += text.slice(i, j); this.flen += j - i; }
+        i = j + 1;
+        if (i >= n) { this.pendQ = true; break; }
+        if (text.charCodeAt(i) === 34) { if (!this.skip) this.field += '"'; this.flen++; i++; } else this.inQ = false;
+        continue;
+      }
+      const c = text.charCodeAt(i);
+      if (c === 34 && this.flen === 0) { this.inQ = true; this.started = true; i++; continue; }
+      if (c === 44) { this._endField(); this.started = true; i++; continue; }
+      if (c === 10 || c === 13) { i++; if (c === 13) { if (i < n) { if (text.charCodeAt(i) === 10) i++; } else this.pendCR = true; } this._endRow(); continue; }
+      let j = i + 1; while (j < n) { const d = text.charCodeAt(j); if (d === 44 || d === 10 || d === 13) break; j++; }
+      if (!this.skip) this.field += text.slice(i, j); this.flen += j - i; this.started = true; i = j;
+    }
+  }
+  end() { if (this.pendQ) { this.pendQ = false; this.inQ = false; } if (this.started || this.flen > 0 || this.row.length) { this.row.push(this.skip ? '' : this.field); const r = this.row; this.row = []; this.field = ''; this.flen = 0; this.started = false; this.onRow(r); } }
+}
+
+// Reads the DBX export. Row 1 is a helper row; row 2 is the header (same layout as the Browser carve page).
+function makeDbxReader(segKey, onProgress) {
+  const S = SEGMENTS[segKey]; const need = new Set(DBX_NEEDED);
+  let n = 0, hdr = null, pos = null; const rows = []; const stats = { records: 0 };
+  const onRow = (rec) => {
+    if (n === 0) { n++; return; }
+    if (n === 1) {
+      n++; hdr = rec.map((c) => c.replace(/\n/g, ' ').trim()); pos = []; hdr.forEach((c, i) => { if (need.has(c)) pos.push([c, i]); });
+      const keep = new Array(hdr.length).fill(false); for (const [, i] of pos) keep[i] = true; parser.setKeep(keep); return;
+    }
+    n++; stats.records++; const o = {}; for (const [c, i] of pos) o[c] = i < rec.length ? rec[i] : ''; rows.push(o);
+    if (onProgress && (rows.length & 16383) === 0) onProgress(rows.length);
+  };
+  const parser = new CsvStream(onRow);
+  return { parser, finish() { if (!hdr) throw new Error('The DBX file has no header row (expected the header on the second row).'); return { columns: new Set(hdr), rows, stats }; } };
+}
+
+function checkColumns(columns, segKey) {
+  const S = SEGMENTS[segKey]; const miss = DBX_NEEDED.filter((c) => !columns.has(c)); return miss;
+}
+
+// Parse a small CSV text into records
+function parseSmallCsv(text) { const out = []; const p = new CsvStream((r) => out.push(r)); p.push(text.replace(/^﻿/, '')); p.end(); return out; }
+
+function readSupplement(text) {
+  const recs = parseSmallCsv(text); if (recs.length < 2) throw new Error('The Data Supplement has no data rows.');
+  const hdr = recs[0].map(norm); const idCol = hdr.findIndex((h) => SUPP_ID_ALIASES.includes(h));
+  if (idCol < 0) throw new Error('The Data Supplement needs an Account ID column (Account ID, Account: ID or Identification Number).');
+  const cols = {}; for (const [out, aliases] of Object.entries(SUPP_FIELDS)) { const i = hdr.findIndex((h, k) => k !== idCol && aliases.includes(h)); if (i >= 0) cols[out] = i; }
+  const map = new Map(); let dup = 0;
+  for (let r = 1; r < recs.length; r++) { const id = clean(recs[r][idCol]); if (!id) continue; if (map.has(id)) dup++; const o = {}; for (const [out, i] of Object.entries(cols)) o[out] = clean(recs[r][i]); map.set(id, o); }
+  return { map, fields: Object.keys(cols), dup, rows: recs.length - 1 };
+}
+
+// Builds the output rows. Only hard locks are identified; no soft-lock logic and no placement.
+function buildExport(dbx, segKey, supp, stamp) {
+  const S = SEGMENTS[segKey]; const segs = new Set(S.seg); const out = []; const seen = new Set();
+  const info = { dbx_rows: dbx.rows.length, in_scope: 0, blank_id: 0, duplicates: 0, hard_locks: 0, raw_soft_locks: 0, blank_book: 0, customers: 0, supp_matched: 0, supp_fill: {}, hard_lock_values: {}, hard_and_soft_differ: 0 };
+  for (const r of dbx.rows) {
+    if (!segs.has(clean(r['Carving Account Book Segment (Account Id)'])) || clean(r['billing_country']) !== S.country) continue;
+    const id = clean(r['Account: ID']); if (!id) { info.blank_id++; continue; }
+    if (seen.has(id)) { info.duplicates++; continue; } seen.add(id); info.in_scope++;
+    const soft = clean(r[SOFT_LOCK_COL]); const hl = soft; const locked = isLock(soft);
+        if (locked) { info.hard_locks++; info.hard_lock_values[hl] = (info.hard_lock_values[hl] || 0) + 1; }
+    if (soft) info.raw_soft_locks++;
+    const acv = parseFloat(clean(r['active_acv_usd'])); const cust = acv > 0; if (cust) info.customers++;
+    const book = clean(r['Book: Name']); if (!book) info.blank_book++;
+    const sp = supp ? supp.map.get(id) : null; if (sp) info.supp_matched++;
+    const pick = (f) => { const v = sp ? (sp[f] || '') : ''; if (v) info.supp_fill[f] = (info.supp_fill[f] || 0) + 1; return v; };
+    const ultName = (uid, v) => { if (v) return v; const u = supp && uid ? supp.map.get(uid) : null; const n = u ? (u['Account Name'] || '') : ''; if (n) info.supp_fill['Ultimate Parent Name'] = (info.supp_fill['Ultimate Parent Name'] || 0) + 1; return n; };
+    const parent = clean(r['child/parent']) === 'Parent';
+    const row = [
+      id, pick('Account Name'), cust ? '1' : '0', soft, clean(r['Carving Account Book Segment (Account Id)']), '',
+      pick('Account_Owner_First_Purchase_Owner'), book, r2(r['ASA New BEAR (Account Ext)']), clean(r['billing_state']), r2(r['ASA New BEAR: Hierarchy AGG (Account Ext)']),
+      (parent ? 'Ultimate Parent ' : 'Child ') + (cust ? 'Customer' : 'Prospect'),
+      clean(r['Book: Vert&Geo']), clean(r['Account: Vert&Geo']), clean(r['AI Model Industry Archetype']), pick('AI_Model Primary Industry'),
+      clean(r['FY27 Global Geography Segment']), 'added', '1', '0', stamp, (() => { const sv = pick('namedType'); return locked ? 'Named Account' : sv; })(),
+      clean(r['Account: Ult Parent ID']), pick('Parent Id'), '-', ultName(clean(r['Account: Ult Parent ID']), pick('Ultimate Parent Name')), '0',
+      pick('# of Vehicles (Source of Truth)'), pick('# of Vehicles (Source of Truth) (Family Aggregate)'),
+    ];
+    out.push(row);
+  }
+  if (supp) { const ids = new Set(out.map((x) => x[0])); let notIn = 0; for (const k of supp.map.keys()) if (!ids.has(k)) notIn++; info.supp_not_in_scope = notIn; }
+  return { rows: out, info };
+}
+
+function csvCell(v) { const s = String(v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+function toCsv(rows) { return [OUT_HEADERS].concat(rows).map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n'; }
+
+if (typeof module !== 'undefined') module.exports = { DETAIL_COLS, FIELD_MAP, SEGMENTS, OUT_HEADERS, makeDbxReader, checkColumns, readSupplement, buildExport, toCsv, parseSmallCsv, CsvStream };
+
+</script>
+<script>
+(function(){
+const $=(i)=>document.getElementById(i);
+let dbxFile=null,csvText='',fileName='',dl=null;
+let dbh=null,assetsH=null,userH=null,isOwner=false,pastRuns=[],pastUnsub=null,iterDirty=false,viewing=null;
+const li=(cls,txt)=>{const x=document.createElement('li');x.className=cls;x.textContent=txt;return x;};
+const segSel=$('seg');
+for(const[k,v] of Object.entries(SEGMENTS)){const o=document.createElement('option');o.value=k;o.textContent=v.label;segSel.appendChild(o);}
+function kvRow(a,b,c){const tr=document.createElement('tr');for(const t of [a,b,c]){const td=document.createElement('td');td.textContent=t;tr.appendChild(td);}return tr;}
+const iterIn=document.createElement('input');iterIn.id='iter';iterIn.type='text';iterIn.value='run1';iterIn.autocomplete='off';iterIn.spellcheck=false;iterIn.maxLength=30;iterIn.setAttribute('aria-label','Run name');iterIn.style.cssText='width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit';
+const iterPrevEl=document.createElement('div');iterPrevEl.id='iterPrev';iterPrevEl.className='hint';iterPrevEl.style.marginTop='6px';
+function segInfo(){const S=SEGMENTS[segSel.value],T=$('segInfo');T.innerHTML='';
+  T.appendChild(kvRow('FY28 segment',S.seg.join('|'),'Accounts must have this FY28 segment (Carving Account Book Segment) to be exported.'));
+  T.appendChild(kvRow('Country',S.country,'Billing country test for this segment.'));
+  T.appendChild(kvRow('Hard lock','Any non-blank value','In Account Book: Soft Lock (Account Ext). Same rule for every segment.'));
+  const tr=document.createElement('tr');const a=document.createElement('td');a.textContent='Run name';const b=document.createElement('td');b.append(iterIn,iterPrevEl);const c=document.createElement('td');c.textContent='Fills in the next number for this segment (run2, run3 and so on); you can overtype it. The saved name adds the segment and the run time: segment_run_date_time.';tr.append(a,b,c);T.appendChild(tr);}
+segSel.addEventListener('change',()=>{segInfo();$('res').style.display='none';$('noRes').style.display='block';viewing=null;watchRuns();});segInfo();
+const fmtMB=(b)=>(b/1048576).toFixed(1)+' MB';
+function showErr(m){const e=$('err');if(m){e.textContent=m;e.style.display='block';}else e.style.display='none';}
+function tab(t){document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.t===t)));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+t));}
+document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>tab(b.dataset.t)));
+(function(){const T=$('mapTbl');const h=document.createElement('tr');for(const x of ['#','Output column','Source type','Source','Rule','Status']){const c=document.createElement('th');c.textContent=x;h.appendChild(c);}T.appendChild(h);
+  const ns=[];FIELD_MAP.forEach((f,i)=>{const tr=document.createElement('tr');const nosrc=f[1]==='Blank';if(nosrc){tr.className='nosrc';ns.push(f[0]);}
+    const st=nosrc?['No DBX source','ns']:f[1]==='Added'?['Added column','ad']:f[1]==='Constant'?['Fixed value','ok']:f[1]==='Query'?['Account table','ad']:['Has source','ok'];
+    [String(i+1),f[0],f[1],f[2],f[3]].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.appendChild(td);});
+    const td=document.createElement('td');const sp=document.createElement('span');sp.className='b '+st[1];sp.textContent=st[0];td.appendChild(sp);tr.appendChild(td);T.appendChild(tr);});
+  $('mapSum').textContent=ns.length+' of '+FIELD_MAP.length+' output column has no source and stays blank: '+ns.join(', ')+'. Six columns come from the account table lookup (Query rows).';
+  const SG=$('sotSeg');const h2=document.createElement('tr');for(const x of ['Segment','FY28 segment','Country']){const c=document.createElement('th');c.textContent=x;h2.appendChild(c);}SG.appendChild(h2);
+  for(const v of Object.values(SEGMENTS)){const tr=document.createElement('tr');[v.label,v.seg.join('|'),v.country].forEach(x=>{const td=document.createElement('td');td.textContent=x;tr.appendChild(td);});SG.appendChild(tr);}
+  const SC=$('sotCols');const h3=document.createElement('tr');for(const x of ['DBX column','Used for']){const c=document.createElement('th');c.textContent=x;h3.appendChild(c);}SC.appendChild(h3);
+  const used={};for(const f of FIELD_MAP){if(f[1]==='DBX'||f[1]==='Derived'||(f[1]==='Added'))for(const c of f[2].split(', ')){(used[c]=used[c]||[]).push(f[0]);}}
+  used['Carving Account Book Segment (Account Id)']=(used['Carving Account Book Segment (Account Id)']||[]).concat(['Segment filter']);used['billing_country']=['Country filter'];
+  for(const[c,u] of Object.entries(used)){const tr=document.createElement('tr');[c,u.join(', ')].forEach(x=>{const td=document.createElement('td');td.textContent=x;tr.appendChild(td);});SC.appendChild(tr);}
+  const R=$('sotRules');for(const t of ['Scope: an account is exported when its Carving Account Book Segment is one of the segment values and its billing country matches. Nothing else is filtered.','Hard lock: any non-blank value in Account Book: Soft Lock (Account Ext) (blank, whitespace and null count as blank). The same rule applies to every segment. It is used for the hard-lock count only; the tool does not move or change anything.','Book_Soft_Lock: copied from Account Book: Soft Lock (Account Ext), no exceptions. A value here is a hard lock.','namedType: Named Account for every account with a non-blank Book_Soft_Lock. Other accounts are blank.','Current book: Books_Name comes from Book: Name (blank when the account has no book). currentNode is always blank. Disruption? is always 0.','Customer: active_acv_usd above 0. ASA_Customer_Status is 1 or 0; the hierarchy label adds Ultimate Parent or Child from child/parent.','BEAR values are rounded to 2 decimals.','Duplicate Account IDs: the first row is kept. Blank Account IDs are skipped.','Account details: Account Name, Ultimate Parent Name, first-purchase opportunity owner and AI_Model Primary Industry are looked up by Account ID in rpt_sfdc_account (owner joined from edw.salesforce_sterling.account; vehicles from sfdc_account_extension_vw; family aggregate summed over the whole family) through your DBX Data Explorer connector each time you build. Parent Id is always blank.','Not done by this tool: soft-lock logic, book placement and disruption caps. The in-house optimization tool does those.']){R.appendChild(li('ok',t));}
+})();
+$('dbx').addEventListener('change',(e)=>{dbxFile=e.target.files[0]||null;$('dbxInfo').textContent=dbxFile?dbxFile.name+' ('+fmtMB(dbxFile.size)+')':'';$('go').disabled=!dbxFile;$('res').style.display='none';$('noRes').style.display='block';});
+
+async function readStream(file,parser,onP){
+  const dec=new TextDecoder('utf-8');let first=true,done=0;const r=file.stream().getReader();
+  for(;;){const{value,done:d}=await r.read();if(d)break;let t=dec.decode(value,{stream:true});if(first){t=t.replace(/^﻿/,'');first=false;}parser.push(t);done+=value.length;onP(done);}
+  const tail=dec.decode();if(tail)parser.push(tail);parser.end();
+}
+
+$('go').addEventListener('click',async()=>{
+  showErr('');const key=segSel.value,S=SEGMENTS[key];const startAt=new Date();viewing=null;$('go').disabled=true;$('res').style.display='none';$('noRes').style.display='block';
+  try{
+    $('prog').textContent='Reading DBX…';
+    const rd=makeDbxReader(key);await readStream(dbxFile,rd.parser,(d)=>{$('prog').textContent='Reading DBX… '+Math.round(100*d/dbxFile.size)+'%';});
+    const dbx=rd.finish();const miss=checkColumns(dbx.columns,key);
+    if(miss.length)throw new Error('The DBX file is missing column(s) needed for '+S.label+': '+miss.join(', '));
+    let supp=null,qErr='',qUsed=false;
+    if($('useQ').checked){try{const ids=buildExport(dbx,key,null,'x').rows.map(r=>r[0]);$('prog').textContent='Looking up account details…';supp=await fetchDetails(ids,(a,b)=>{$('prog').textContent='Looking up account details… '+a+' of '+b+' batches';});qUsed=true;}catch(e){qErr=e&&e.message||String(e);supp=null;}}
+    $('prog').textContent='Building…';
+    const stamp=new Date().toISOString().replace(/(\.\d{3})Z$/,'$1Z');
+    const {rows,info}=buildExport(dbx,key,supp,stamp);
+    if(!rows.length)throw new Error('No accounts matched '+S.seg.join(' / ')+' in '+S.country+'. Check the segment choice and the file.');
+    csvText=toCsv(rows);const d=new Date();const p=(n)=>String(n).padStart(2,'0');
+    // KPIs
+    const kp=[[rows.length.toLocaleString(),'accounts exported'],[info.hard_locks.toLocaleString(),'hard locks'],[info.customers.toLocaleString(),'customers (ACV > 0)'],[info.dbx_rows.toLocaleString(),'DBX rows read']];
+    const K=$('kpis');K.innerHTML='';for(const[a,b] of kp){const x=document.createElement('div');x.className='kpi';const bb=document.createElement('b');bb.textContent=a;const s=document.createElement('span');s.textContent=b;x.append(bb,s);K.appendChild(x);}
+    const C=$('chk');C.innerHTML='';
+    C.appendChild(li('ok','All required DBX columns found.'));
+    const hv=Object.entries(info.hard_lock_values).map(([k,v])=>k+' ('+v+')').join(', ');
+    C.appendChild(li('ok','Hard locks (non-blank Book_Soft_Lock): '+(hv||'none')+'.'));
+    C.appendChild(li('ok',info.blank_book.toLocaleString()+' accounts have no current book in the DBX (Books_Name left blank).'));
+    if(info.duplicates)C.appendChild(li('warn',info.duplicates+' duplicate Account IDs skipped (first row kept).'));
+    if(info.blank_id)C.appendChild(li('warn',info.blank_id+' rows with a blank Account ID skipped.'));
+    C.appendChild(li('ok','currentNode is blank for every account (rule). Disruption? is always 0.'));
+    if(qUsed){const f=info.supp_fill;C.appendChild(li('ok','Account details (rpt_sfdc_account): '+info.supp_matched.toLocaleString()+' of '+rows.length.toLocaleString()+' accounts found; filled '+(Object.entries(f).map(([k,v])=>k+' '+v.toLocaleString()).join(', ')||'nothing')+'.'));
+      if(info.supp_matched<rows.length)C.appendChild(li('warn',(rows.length-info.supp_matched).toLocaleString()+' accounts were not found in the account table (their detail columns are blank).'));}
+    else if(qErr)C.appendChild(li('bad','Account details lookup failed, so Account Name, Ultimate Parent Name, first-purchase opportunity owner, AI_Model Primary Industry and the two vehicle columns are blank: '+qErr));
+    else C.appendChild(li('warn','Account details lookup was turned off: Account Name, Ultimate Parent Name, first-purchase opportunity owner, AI_Model Primary Industry and the two vehicle columns are blank.'));
+    C.appendChild(li('ok','Parent Id is always blank. namedType is Named Account for hard locks only.'));
+    // preview
+    const T=$('pv');T.innerHTML='';const th=document.createElement('tr');for(const h of OUT_HEADERS){const c=document.createElement('th');c.textContent=h.replace(/\n/g,' ');th.appendChild(c);}T.appendChild(th);
+    for(const r of rows.slice(0,100)){const tr=document.createElement('tr');for(const v of r){const c=document.createElement('td');c.textContent=v;tr.appendChild(c);}T.appendChild(tr);}
+    $('pvHint').textContent='First '+Math.min(100,rows.length)+' of '+rows.length.toLocaleString()+' rows. File name: '+fileName;
+    $('dlmsg').textContent='';$('noRes').style.display='none';$('res').style.display='block';$('prog').textContent='Done.';tab('results');
+    const checks=[...$('chk').children].map(x=>[x.className,x.textContent]);
+    await saveRun({key,startAt,rows:rows.length,info,checks,qUsed});
+  }catch(e){showErr(e.message||String(e));$('prog').textContent='';}
+  $('go').disabled=!dbxFile;
+});
+$('dl').addEventListener('click',async()=>{
+  const m=$('dlmsg');
+  try{ if(!dl&&window.claude&&window.claude.use)dl=await window.claude.use('downloads');
+    if(dl){try{await dl.save({filename:fileName,data:new Blob([csvText],{type:'text/csv'})});}catch(e1){await dl.save({filename:fileName,data:csvText});}m.textContent='Saved '+fileName;return;}
+  }catch(e){m.textContent='Download was not completed ('+(e&&e.message||e)+'). Use Copy CSV instead.';return;}
+  m.textContent='Downloads are not available here. Use Copy CSV and paste into a file or sheet.';
+});
+$('cp').addEventListener('click',async()=>{const m=$('dlmsg');try{await navigator.clipboard.writeText(csvText);m.textContent='Copied '+csvText.length.toLocaleString()+' characters.';}catch(e){m.textContent='Copy was blocked by the browser.';}});
+
+
+// ---- Account details lookup through the DBX Data Explorer connector ----
+const DBX_SERVER='DBX - Data Explorer';
+function unwrap(res){let pl=(res&&res.payload!==undefined)?res.payload:res;
+  if(pl&&Array.isArray(pl.content)){const t=pl.content.find(x=>x&&typeof x.text==='string');if(t)pl=t.text;}
+  if(Array.isArray(pl)){const t=pl.find(x=>x&&typeof x.text==='string');if(t)pl=t.text;}
+  if(typeof pl==='string'){try{pl=JSON.parse(pl);}catch(e){}}
+  return pl;}
+async function dbxCall(mcp,tool,input){
+  const res=(typeof mcp.callTool==='function')?await mcp.callTool(DBX_SERVER,tool,input):await (await mcp.server(DBX_SERVER))[tool](input);
+  return unwrap(res);}
+async function runSql(mcp,statement){
+  let pl=await dbxCall(mcp,'execute_sql_read_only',{statement,row_limit:100000});
+  const t0=Date.now();
+  while(pl&&(pl.status==='PENDING'||pl.status==='RUNNING')&&pl.statement_id){
+    if(Date.now()-t0>150000)throw new Error('the query timed out');
+    await new Promise(r=>setTimeout(r,1500));pl=await dbxCall(mcp,'poll_sql_result',{statement_id:pl.statement_id});}
+  if(!pl||typeof pl!=='object'||pl.status!=='SUCCEEDED'||!Array.isArray(pl.data))throw new Error('unexpected reply from DBX'+(pl&&pl.status?' ('+pl.status+')':''));
+  if(pl.truncated)throw new Error('a batch returned more rows than the connector allows');
+  return pl.data;}
+const DETAIL_SQL=`WITH base AS (
+  SELECT acct.account_id, acct.account_name, acct.account_ultimate_parent_name, acct.ai_model_primary_industry,
+         COALESCE(NULLIF(TRIM(acct.account_ultimate_parent_id), ''), acct.account_id) AS fam_id,
+         NULLIF(TRIM(sfdc.first_purchase_opportunity_owner), '') AS first_purchase_opportunity_owner,
+         ext.of_vehicles_source_of_truth_c AS veh
+  FROM businessdbs.revops_maad_data_store.rpt_sfdc_account acct
+  LEFT JOIN edw.salesforce_sterling.account sfdc ON acct.account_id = sfdc.account_id
+  LEFT JOIN businessdbs.revops_maad_data_store.sfdc_account_extension_vw ext ON acct.account_id = ext.account_id AND ext.is_deleted = false
+), want AS (SELECT DISTINCT fam_id FROM base WHERE account_id IN (%IDS%)),
+fam AS (SELECT b.fam_id, SUM(b.veh) AS fam_veh FROM base b JOIN want w ON b.fam_id = w.fam_id GROUP BY b.fam_id)
+SELECT b.account_id, b.account_name, b.account_ultimate_parent_name, b.first_purchase_opportunity_owner, b.ai_model_primary_industry, b.veh,
+       CASE WHEN b.account_id = b.fam_id THEN COALESCE(f.fam_veh, 0) ELSE 0 END AS family_aggregate
+FROM base b JOIN fam f ON b.fam_id = f.fam_id
+WHERE b.account_id IN (%IDS%)`;
+async function fetchDetails(ids,onP){
+  const mcp=window.claude&&window.claude.use?await window.claude.use('mcp'):null;
+  if(!mcp)throw new Error('the DBX Data Explorer connector is not available in this view. Turn it on in your connectors, or untick the lookup.');
+  const ok=[...new Set(ids)].filter(x=>/^[A-Za-z0-9]{15,18}$/.test(x));
+  
+  const chunks=[];for(let i=0;i<ok.length;i+=2000)chunks.push(ok.slice(i,i+2000));
+  const map=new Map();let done=0,next=0;onP(0,chunks.length);
+  const worker=async()=>{for(;;){const i=next++;if(i>=chunks.length)return;
+    const inList=chunks[i].map(x=>"'"+x+"'").join(',');
+    const data=await runSql(mcp,DETAIL_SQL.split('%IDS%').join(inList));
+    for(const r of data){const o={};DETAIL_COLS.forEach((c,k)=>{const v=r[k+1];let s=(v===null||v===undefined||v==='null')?'':String(v).trim();if(k>=4&&s!==''&&isFinite(Number(s)))s=String(Math.round(Number(s)*100)/100);o[c[1]]=s;});const id=String(r[0]),old=map.get(id);if(old){for(const k of Object.keys(o))if(!o[k])o[k]=old[k]||'';}map.set(id,o);}
+    onP(++done,chunks.length);}};
+  await Promise.all([worker(),worker(),worker()]);
+  return {map,fields:DETAIL_COLS.map(c=>c[1]),dup:0,rows:map.size};}
+// ---- Run versioning (db + assets) ----
+const pad=(n)=>String(n).padStart(2,'0');
+const stampOf=(d)=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes());
+const cleanName=(s)=>String(s||'').trim().replace(/[^A-Za-z0-9_-]+/g,'_').replace(/^_+|_+$/g,'');
+function nextRunName(){let mx=0;for(const r of pastRuns){const mt=/^run(\d+)$/i.exec(String(r.name||''));if(mt)mx=Math.max(mx,+mt[1]);}return 'run'+(mx+1);}
+function drawIterPrev(){const v=cleanName($('iter').value)||'run';const k=segSel.value;$('iterPrev').textContent='Will save as '+k+'_'+v+'_'+stampOf(new Date())+(pastRuns.some(r=>r.name===v)?' (name already used for this segment)':'');}
+$('iter').addEventListener('input',()=>{iterDirty=true;drawIterPrev();});
+function fillIter(){if(!iterDirty)$('iter').value=nextRunName();drawIterPrev();}
+const fullOf=(r)=>r.full_name||(r.segment+'_'+r.name);
+const fmtWhen=(iso)=>{try{return new Date(iso).toLocaleString([], {dateStyle:'medium',timeStyle:'short'});}catch(e){return iso||'';}};
+let names={};
+async function resolveNames(){try{const ids=[...new Set(pastRuns.map(r=>r.by).filter(Boolean))].filter(i=>!(i in names));if(!ids.length||!userH||!userH.profiles)return;const ps=await userH.profiles(ids);for(const i of ids)names[i]=(ps[i]&&ps[i].name)||'';drawPast();}catch(e){}}
+function drawPast(){
+  const sel=$('pastSel'),keep=sel.value;sel.innerHTML='';
+  const list=[...pastRuns].sort((a,b)=>String(b.run_date).localeCompare(String(a.run_date)));
+  if(!list.length){const o=document.createElement('option');o.value='';o.textContent='No saved runs for this segment yet';sel.appendChild(o);}
+  for(const r of list){const o=document.createElement('option');o.value=r.id;o.textContent=r.name+' · '+fmtWhen(r.run_date)+' · '+(r.rows||0).toLocaleString()+' accounts, '+(r.hard_locks||0).toLocaleString()+' hard locks'+(names[r.by]?' · '+names[r.by]:'');sel.appendChild(o);}
+  if(keep&&list.some(r=>r.id===keep))sel.value=keep;
+  $('pastOpen').disabled=!list.length;$('pastDel').disabled=!list.length;fillIter();resolveNames();
+}
+function watchRuns(){
+  if(pastUnsub){try{pastUnsub();}catch(e){}pastUnsub=null;}pastRuns=[];drawPast();
+  if(!dbh){$('pastMsg').textContent='Saved runs are not available in this view. Exports still download normally.';return;}
+  let timer=setTimeout(()=>{$('pastMsg').textContent='Could not read saved runs (timed out).';},10000);
+  try{pastUnsub=dbh.collection('runs').where('segment','==',segSel.value).onSnapshot((snap)=>{clearTimeout(timer);$('pastMsg').textContent='';pastRuns=snap.docs.map((d)=>({...d.data(),id:d.id}));drawPast();},()=>{clearTimeout(timer);$('pastMsg').textContent='Could not read saved runs.';});}
+  catch(e){clearTimeout(timer);$('pastMsg').textContent='Could not read saved runs.';}
+}
+async function saveRun(m){
+  const msg=$('dlmsg');
+  let name=cleanName($('iter').value);if(!iterDirty||!name)name=nextRunName();
+  const full=m.key+'_'+name+'_'+stampOf(m.startAt);
+  fileName='CarvePrep_'+m.key.toUpperCase()+'_'+name+'_'+stampOf(m.startAt)+'.csv';
+  $('pvHint').textContent=$('pvHint').textContent.replace(/File name: .*$/,'')+'File name: '+fileName;
+  $('resTitle').textContent='Results · '+full;
+  if(!dbh||!assetsH){msg.textContent='This run was not saved (saving is not available in this view).';return;}
+  try{
+    msg.textContent='Saving '+name+'…';
+    const blob=new Blob([csvText],{type:'text/csv'});
+    const up=await assetsH.upload(blob);
+    let by='';try{if(userH&&userH.id)by=await userH.id();}catch(e){}
+    await dbh.collection('runs').add({segment:m.key,segment_label:SEGMENTS[m.key].label,name,full_name:full,run_date:m.startAt.toISOString(),file_name:fileName,asset_id:up.id,csv_bytes:blob.size,rows:m.rows,hard_locks:m.info.hard_locks,customers:m.info.customers,dbx_rows:m.info.dbx_rows,dbx_file:dbxFile?dbxFile.name:'',supp_file:m.qUsed?'rpt_sfdc_account':'',checks:m.checks,by});
+    iterDirty=false;msg.textContent='Saved as '+name+'.';
+  }catch(e){msg.textContent='Built, but the run was not saved ('+(e&&e.message||e)+'). Download it now.';}
+}
+async function openRun(){
+  const r=pastRuns.find(x=>x.id===$('pastSel').value);if(!r)return;const pm=$('pastMsg');pm.textContent='Loading '+r.name+'…';
+  try{
+    const res=await fetch('/_blob/'+r.asset_id);if(!res.ok)throw new Error('file not found ('+res.status+')');
+    const text=await res.text();csvText=text;fileName=r.file_name||(fullOf(r)+'.csv');viewing=r.id;
+    const recs=parseSmallCsv(text);const hdr=recs[0]||[];const body=recs.slice(1);
+    const K=$('kpis');K.innerHTML='';for(const[a,b] of [[(r.rows||0).toLocaleString(),'accounts exported'],[(r.hard_locks||0).toLocaleString(),'hard locks'],[(r.customers||0).toLocaleString(),'customers (ACV > 0)'],[(r.dbx_rows||0).toLocaleString(),'DBX rows read']]){const x=document.createElement('div');x.className='kpi';const bb=document.createElement('b');bb.textContent=a;const s=document.createElement('span');s.textContent=b;x.append(bb,s);K.appendChild(x);}
+    const C=$('chk');C.innerHTML='';C.appendChild(li('warn','Saved run '+fullOf(r)+', built '+fmtWhen(r.run_date)+(names[r.by]?' by '+names[r.by]:'')+(r.dbx_file?' from '+r.dbx_file:'')+(r.supp_file?' with account details from '+r.supp_file:'')+'.'));
+    for(const c of (r.checks||[]))C.appendChild(li(String(c[0]).replace(/[^a-z ]/g,''),c[1]));
+    const T=$('pv');T.innerHTML='';const th=document.createElement('tr');for(const h of hdr){const c=document.createElement('th');c.textContent=h.replace(/\n/g,' ');th.appendChild(c);}T.appendChild(th);
+    for(const row of body.slice(0,100)){const tr=document.createElement('tr');for(const v of row){const c=document.createElement('td');c.textContent=v;tr.appendChild(c);}T.appendChild(tr);}
+    $('pvHint').textContent='First '+Math.min(100,body.length)+' of '+body.length.toLocaleString()+' rows. File name: '+fileName;
+    $('resTitle').textContent='Results · '+fullOf(r)+' (saved run)';$('dlmsg').textContent='';$('noRes').style.display='none';$('res').style.display='block';pm.textContent='';
+  }catch(e){pm.textContent='Could not open this run: '+(e&&e.message||e);}
+}
+$('pastOpen').addEventListener('click',openRun);
+$('pastDel').addEventListener('click',async()=>{
+  const r=pastRuns.find(x=>x.id===$('pastSel').value);if(!r)return;const pm=$('pastMsg');
+  if(!window.confirm('Delete '+fullOf(r)+'? The saved CSV is removed permanently.'))return;
+  try{await dbh.doc('runs/'+r.id).delete();if(assetsH&&r.asset_id){try{await assetsH.delete(r.asset_id);}catch(e){}}if(viewing===r.id){viewing=null;$('res').style.display='none';$('noRes').style.display='block';}pm.textContent='Deleted '+r.name+'.';}
+  catch(e){pm.textContent='Could not delete: '+(e&&e.message||e);}
+});
+(async()=>{
+  try{if(window.claude&&window.claude.use){[dbh,assetsH,userH]=await Promise.all([window.claude.use('db').catch(()=>null),window.claude.use('assets').catch(()=>null),window.claude.use('user').catch(()=>null)]);}}catch(e){}
+  try{isOwner=!!(userH&&userH.isOwner&&userH.isOwner());}catch(e){}
+  $('pastDel').style.display=isOwner?'':'none';
+  watchRuns();
+})();
+drawPast();
+})();
+</script>
+</body>
+</html>
